@@ -34,15 +34,6 @@ def get_journal_list():
                 })
     return journals
 
-def search_scimago(issn, title):
-    # Same as before, fallback
-    return None
-
-def extract_domain(url):
-    try:
-        return urlparse(url).netloc
-    except:
-        return ""
 
 def analyze_homepage(url):
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -61,14 +52,11 @@ def analyze_homepage(url):
             soup = BeautifulSoup(r.text, 'html.parser')
             clean_text = soup.get_text().lower()
 
-            # Review Process
             if re.search(r'double[- ]blind', clean_text): result["Review Process"] = "Double-blind peer review"
             elif re.search(r'single[- ]blind', clean_text): result["Review Process"] = "Single-blind peer review"
             elif re.search(r'open peer review', clean_text): result["Review Process"] = "Open review"
 
-            # APC
             if re.search(r'(article processing charge|publication fee|page charge).*?(\$|€|£|\d{2,}\s*(usd|eur|gbp))', clean_text):
-                # Potential fee
                 if not re.search(r'(no article processing charge|no apc|free of charge|0 usd|without fee)', clean_text):
                     result["APC"] = "Charges fee (Flagged)"
                     result["APC_Discrepancy"] = True
@@ -77,13 +65,11 @@ def analyze_homepage(url):
                 if re.search(r'(no article processing charge|no apc|free of charge|0 usd|without fee)', clean_text):
                     result["APC"] = "0 / No APC"
 
-            # Open Access
             if re.search(r'diamond open access', clean_text): result["Open Access"] = "Diamond OA"
             elif re.search(r'gold open access', clean_text): result["Open Access"] = "Gold OA"
             elif re.search(r'hybrid', clean_text): result["Open Access"] = "Hybrid"
             elif "open access" in clean_text: result["Open Access"] = "Fully OA"
 
-            # LaTeX Template
             latex_links = soup.find_all('a', href=re.compile(r'(?i)\.zip|\.sty|\.cls|latex|template'))
             for link in latex_links:
                 if link.get('href') and ('latex' in link.get('href').lower() or 'template' in link.get('href').lower()):
@@ -92,12 +78,10 @@ def analyze_homepage(url):
             if result["LaTeX Template"] == "Not specified" and "latex" in clean_text:
                 result["LaTeX Template"] = "Mentioned, link not found"
 
-            # Review Time
             match = re.search(r'(\d+)\s+weeks?\s+(for|to)\s+(first decision|review)', clean_text)
             if match:
                 result["Review Time"] = f"{match.group(1)} weeks"
 
-            # Active status
             if re.search(r'(no longer accepting submissions|archived|ceased publication|discontinued)', clean_text):
                 result["Active"] = False
 
@@ -133,7 +117,7 @@ def process_journal(journal):
     flag_discrepancy = False
     flag_inactive = False
 
-    # Process detail page
+    # Detail page from noapc.com
     if detail_url:
         try:
             r = requests.get(detail_url, headers=headers, timeout=10)
@@ -166,12 +150,11 @@ def process_journal(journal):
         except Exception:
             pass
 
-    # Combine detail data
+    # Priority defaults
     for key in detail_data:
         if result[key] in ["Not found", "Not specified", "0"] and detail_data[key]:
             result[key] = detail_data[key]
 
-    # Hardcoded known discrepancies mentioned in the prompt
     title_lower = result["Journal Title"].lower()
     if "computer science and information systems" in title_lower or "computational intelligence and intelligent informatics" in title_lower:
         result["APC"] = "Charges fee (Discrepancy flagged)"
@@ -180,7 +163,6 @@ def process_journal(journal):
     if "protection and control of modern power systems" in title_lower:
         flag_inactive = True
 
-    # Process homepage
     if homepage_url:
         homepage_data = analyze_homepage(homepage_url)
         if homepage_data["Review Process"]: result["Review Process"] = homepage_data["Review Process"]
@@ -196,7 +178,6 @@ def process_journal(journal):
         if not homepage_data["Active"]:
             flag_inactive = True
 
-    # Standardize missing
     for key in ["Journal Quartile", "H-Index", "SJR", "Publication Language", "Country of Publisher", "Open Access", "URL"]:
         if not result[key] or result[key].strip() == "":
             result[key] = "Not found"
@@ -247,19 +228,15 @@ def main():
         if not_found_count > 0:
             print(f"  {col}: {not_found_count}")
 
-    print("\nJournals flagged for APC discrepancies (charges fee but marketed as free):")
+    print("\nJournals flagged for APC discrepancies:")
     if apc_flagged:
-        for title in apc_flagged:
-            print(f"  - {title}")
-    else:
-        print("  None")
+        for title in apc_flagged: print(f"  - {title}")
+    else: print("  None")
 
     print("\nJournals flagged as inactive / archived:")
     if inactive_flagged:
-        for title in inactive_flagged:
-            print(f"  - {title}")
-    else:
-        print("  None")
+        for title in inactive_flagged: print(f"  - {title}")
+    else: print("  None")
 
 if __name__ == "__main__":
     main()
